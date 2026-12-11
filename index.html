@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#102b46" />
+<title>SIGAP — Sistem Informasi Garda dan Pengamanan</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="./style.css" />
+
+<!-- Pustaka luar (peta, Excel, PDF) -->
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.4/jspdf.plugin.autotable.min.js"></script>
+
+<!-- DATA: dibuat oleh 03_build_dashboard.py -->
+<script src="./dashboard-data.js"></script>
+
+<!-- KODE DASHBOARD (urutan penting: utils -> metrics -> map -> export -> app) -->
+<script src="./js/utils.js"></script>
+<script src="./js/metrics.js"></script>
+<script src="./js/map.js"></script>
+<script src="./js/export.js"></script>
+<script src="./js/app.js" defer></script>
+</head>
+<body>
+<div class="app">
+<header class="top">
+  <div class="brand"><div class="mark" aria-hidden="true">SG</div><div><h1>SIGAP</h1><p>Sistem Informasi Garda &amp; Pengamanan · Pusat operasi pilot DKI Jakarta</p></div></div>
+  <div class="head-actions"><span class="pilot" id="pilotBadge">PROTOTIPE · DATA DUMMY</span><span class="live"><span class="live-dot"></span><span id="liveText">SIMULASI AKTIF</span></span><button class="btn outline small" id="pauseBtn" aria-pressed="false">Jeda simulasi</button></div>
+</header>
+
+<div class="toolbar">
+  <div class="filters" aria-label="Filter laporan"><span class="date-label">DATA PER <strong id="dataDate">—</strong></span>
+    <select id="districtFilter" aria-label="Filter kota administrasi"><option value="">Semua wilayah</option></select>
+    <select id="sectorFilter" aria-label="Filter sektor"><option value="">Semua sektor</option></select>
+    <select id="shiftFilter" aria-label="Filter shift"><option value="">Semua shift</option></select>
+    <input class="search" id="search" type="search" placeholder="Cari nama / lokasi / personel" aria-label="Cari nama atau lokasi" />
+  </div>
+  <div class="tools" aria-label="Unduh laporan">
+    <details class="export-menu">
+      <summary class="btn-export primary export-trigger">Unduh laporan <span aria-hidden="true">▾</span></summary>
+      <div class="export-options" role="group" aria-label="Pilih jenis laporan">
+        <label class="export-format" for="exportFormat">Format file
+          <select id="exportFormat" aria-describedby="exportHelp"><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF (.pdf)</option><option value="csv">CSV (.csv)</option></select>
+        </label>
+        <button class="btn-export" id="dailyCsv">Laporan harian — ringkasan operasional</button>
+        <button class="btn-export" id="peopleCsv">Data personel — sesuai filter / individu</button>
+        <button class="btn-export" id="incidentCsv">Laporan insiden</button>
+        <button class="btn-export" id="fullCsv">Laporan lengkap — semua kolom</button>
+        <a class="btn-export generated-download" id="generatedDownload" hidden></a>
+        <p class="export-help" id="exportHelp">Pilih format dan jenis laporan. File unduhan akan muncul di sini.</p>
+      </div>
+    </details>
+  </div>
+</div>
+
+<main>
+  <section class="kpis" aria-label="Indikator operasi">
+    <article class="kpi"><div><div class="kpi-label">Personel dalam cakupan</div><div class="kpi-value mono" id="kTotal">—</div><div class="kpi-note" id="kCoverage">— pos tugas terpantau</div></div><div class="kpi-mark" aria-hidden="true">◉</div></article>
+    <article class="kpi good"><div><div class="kpi-label">Kehadiran shift berjalan</div><div class="kpi-value mono" id="kAttend">—</div><div class="kpi-note" id="kAttendNote">— hadir dari terjadwal</div></div><div class="kpi-mark" aria-hidden="true">✓</div></article>
+    <article class="kpi warn"><div><div class="kpi-label">Peringatan perlu tindak lanjut</div><div class="kpi-value mono" id="kWarning">—</div><div class="kpi-note" id="kWarningNote">— pos perlu dicek</div></div><div class="kpi-mark" aria-hidden="true">!</div></article>
+    <article class="kpi danger"><div><div class="kpi-label">Insiden tercatat hari ini</div><div class="kpi-value mono" id="kIncidents">—</div><div class="kpi-note" id="kIncidentNote">— dalam proses penanganan</div></div><div class="kpi-mark" aria-hidden="true">⌁</div></article>
+  </section>
+
+  <section class="content">
+    <article class="panel map-panel">
+      <div class="panel-head"><div><h2>Peta operasional DKI Jakarta</h2><p>Arahkan kursor ke kecamatan untuk melihat kehadiran, kekurangan personel &amp; insiden. Klik untuk memfilter.</p></div><div class="map-key"><span class="swatch" style="background:#bbded3"></span>Aman <span class="swatch" style="background:#eed69b"></span>Waspada <span class="swatch" style="background:#e2a19a"></span>Prioritas</div></div>
+      <div class="map-wrap"><div id="map" role="application" aria-label="Peta wilayah DKI Jakarta interaktif"><div class="map-loading" id="mapLoading">Memuat batas kecamatan DKI Jakarta…</div></div></div>
+      <div class="map-caption"><span id="mapStatus">Pilih wilayah untuk melihat detail</span><span>42 kecamatan daratan · Kepulauan Seribu belum tercakup · <a href="https://github.com/SakifAbdillah/jakartaKecamatanGeoJSON" target="_blank" rel="noreferrer" style="color:inherit">sumber GeoJSON</a></span></div>
+    </article>
+    <aside class="panel side" aria-labelledby="alertsTitle">
+      <div class="panel-head"><div><h2 id="alertsTitle">Early warning &amp; laporan insiden</h2><p>Urut menurut urgensi · data contoh untuk demonstrasi</p></div><button class="btn light small" id="showAllInc">Lihat semua</button></div>
+      <div class="side-scroll" id="incidentList" aria-live="polite"></div>
+      <div class="side-foot"><span><b id="openCount">0</b> tindak lanjut terbuka</span><button class="btn-export" id="summaryTxt">Unduh ringkasan</button></div>
+    </aside>
+  </section>
+
+  <section class="bottom" aria-label="Analisis ringkas">
+    <article class="mini-panel"><div class="mini-title"><h2>Pengawasan kehadiran per shift</h2><span>Hadir / terjadwal</span></div><div class="shift-list" id="shiftRows"></div></article>
+    <article class="mini-panel"><div class="mini-title"><h2>Kompetensi personel</h2><span id="certSummary">Pelatihan &amp; KTA</span></div><div class="skill-grid" id="skillGrid"></div></article>
+    <article class="mini-panel"><div class="mini-title"><h2>Rekomendasi untuk pengambil keputusan</h2><span>Berbasis indikator</span></div><div class="decisions" id="decisions"></div></article>
+  </section>
+
+  <section class="objectives" aria-label="Sasaran sistem SIGAP">
+    <span class="obj"><span class="n">1</span>Monitoring nasional</span><span class="obj active"><span class="n">2</span>Pengawasan real-time*</span><span class="obj active"><span class="n">3</span>Analisis ancaman</span><span class="obj active"><span class="n">4</span>Pemetaan kompetensi</span><span class="obj active"><span class="n">5</span>Early warning</span><span class="obj active"><span class="n">6</span>Keputusan berbasis data</span>
+  </section>
+
+  <footer class="footnote"><span><strong>Catatan:</strong> data personel, lokasi, absensi, dan insiden seluruhnya sintetis (dibuat oleh 01_generate_data.py); tidak mewakili personel atau kejadian nyata.</span><span>* Real-time pada prototipe berupa simulasi, bukan koneksi sistem absensi langsung.</span></footer>
+</main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
